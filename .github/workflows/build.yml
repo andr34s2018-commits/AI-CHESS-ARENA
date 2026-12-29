@@ -21,6 +21,6 @@ jobs:
       - name: Release
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          APK=AI-Chess-Arena-v1.0.apk
+          V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts); APK=AI-Chess-Arena-v$V.apk
           cp app/build/outputs/apk/debug/app-debug.apk $APK
-          gh release view v1.0 >/dev/null 2>&1 && gh release upload v1.0 $APK --clobber || gh release create v1.0 $APK --target "$GITHUB_SHA" --title "AI Chess Arena v1.0" --notes "APK debug, Android 8+."
+          gh release view "v$V" >/dev/null 2>&1 && gh release upload "v$V" $APK --clobber || gh release create "v$V" $APK --target "$GITHUB_SHA" --title "AI Chess Arena v$V" --notes "APK debug, Android 8+."
