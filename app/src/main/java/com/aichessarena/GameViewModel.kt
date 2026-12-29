@@ -23,8 +23,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
 
     var apiKey by mutableStateOf(prefs.getString("key", "")!!); private set
-    var modelWhite by mutableStateOf(prefs.getString("mw", "gemini-flash-latest")!!); private set
-    var modelBlack by mutableStateOf(prefs.getString("mb", "gemini-flash-latest")!!); private set
+    var modelWhite by mutableStateOf(prefs.getString("mw", "gemini-3.5-flash-lite")!!); private set
+    var modelBlack by mutableStateOf(prefs.getString("mb", "gemini-3.5-flash-lite")!!); private set
     var running by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
     private var job: Job? = null
@@ -44,21 +44,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             var end: String? = null
             while (position.result == null && end == null) {
                 status = "$activeName sedang berpikir..."
-                val model = if (position.whiteTurn) modelWhite else modelBlack
+                val chosen = if (position.whiteTurn) modelWhite else modelBlack
+                val models = (listOf(chosen) + listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest")).distinct()
+                val model = models[retries % models.size]
                 val key = apiKey
-                val text = prompt
+                val text = PromptBuilder.build(position, plies, white, black, antiHalu, error, auto = true)
                 try {
                     val reply = withContext(Dispatchers.IO) { Gemini.ask(key, model, text) }
                     retries = 0
                     fails = if (play(reply)) 0 else fails + 1
-                    if (fails >= 3) end = "Duel dijeda: gagal 3 kali berturut-turut"
-                    else if (position.result == null) delay(6_000)
+                    if (fails >= 3) end = "Duel dijeda setelah 3 kali gagal. Jawaban terakhir: ${reply.take(150).ifBlank { "(kosong)" }}"
+                    else if (position.result == null) delay(5_000)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (e is ApiError && (e.code == 429 || e.code == 503) && ++retries <= 3) {
-                        status = "Server sibuk atau kuota penuh, coba lagi 30 detik"
-                        delay(30_000)
+                    if (e is ApiError && e.code in listOf(404, 429, 503) && ++retries <= 6) {
+                        status = "$model gagal (HTTP ${e.code}), mencoba lagi..."
+                        delay(if (retries % 3 == 0) 30_000L else 3_000L)
                     } else end = "Duel dijeda. ${e.message}"
                 }
             }

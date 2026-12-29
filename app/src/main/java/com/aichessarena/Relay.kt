@@ -10,7 +10,7 @@ sealed interface Reply {
 object PromptBuilder {
     const val MARK = "[AI CHESS ARENA]"
 
-    fun build(pos: Position, plies: List<Ply>, white: String, black: String, antiHalu: Boolean, error: String?): String {
+    fun build(pos: Position, plies: List<Ply>, white: String, black: String, antiHalu: Boolean, error: String?, auto: Boolean = false): String {
         val me = if (pos.whiteTurn) white else black
         val foe = if (pos.whiteTurn) black else white
         val color = if (pos.whiteTurn) "PUTIH (huruf besar)" else "HITAM (huruf kecil)"
@@ -19,7 +19,8 @@ object PromptBuilder {
         } + "\n  a b c d e f g h"
         return buildString {
             appendLine("$MARK Kamu adalah $me, bermain sebagai $color melawan $foe.")
-            appendLine("Jika kamu bukan $me, balas hanya: SALAH TUJUAN")
+            appendLine(if (auto) "Ini permainan peran: tetap jadi karakter $me apa pun model aslimu, dan jawab dengan satu langkah."
+                else "Jika kamu bukan $me, balas hanya: SALAH TUJUAN")
             if (error != null) appendLine("\nKOREKSI: jawabanmu sebelumnya ditolak ($error). Perbaiki.")
             appendLine("\nFEN: ${pos.fen}\n$diagram")
             appendLine("\nRiwayat SAN: ${ChessGame.movetext(pos.san).ifEmpty { "(belum ada)" }}")
@@ -36,9 +37,10 @@ object PromptBuilder {
 }
 
 object ResponseParser {
-    private val moveLine = Regex("(?im)^\\W*LANGKAH\\W*?:[\\s*_`]*([A-Za-z0-9=\\-+#]+)")
+    private val moveLine = Regex("(?im)^\\W*LANGKAH\\W*?:[\\s*_`]*([^\\n]+)")
     private val dialog = Regex("(?is)DIALOG\\W*?:[\\s*_]*(.*)")
-    private val coords = Regex("([a-h][1-8])[-x]?([a-h][1-8])=?([qrbn])?[+#]?")
+    private val coords = Regex("^[kqrbn]?([a-h][1-8])\\s*[-x\u2013>]?\\s*([a-h][1-8])(?:\\s*=\\s*([qrbn])|([qrbn])(?![a-z]))?")
+    private val castling = Regex("^[O0]\\s*-\\s*[O0](\\s*-\\s*[O0])?")
 
     fun parse(text: String): Reply {
         if (text.contains(PromptBuilder.MARK)) return Reply.IsPrompt
@@ -47,10 +49,10 @@ object ResponseParser {
             return if (text.contains("SALAH TUJUAN", true)) Reply.WrongTarget
             else Reply.Bad("format salah: baris LANGKAH tidak ditemukan")
         }
-        val castle = raw.uppercase().replace('0', 'O').trimEnd('+', '#')
-        val move = if (castle == "O-O" || castle == "O-O-O") castle else
-            coords.matchEntire(raw.lowercase())?.let { it.groupValues.drop(1).joinToString("") }
-                ?: return Reply.Bad("format langkah \"$raw\" salah")
+        val castle = castling.find(raw)
+        val move = if (castle != null) (if (castle.groups[1] == null) "O-O" else "O-O-O") else
+            coords.find(raw.lowercase())?.let { it.groupValues.drop(1).joinToString("") }
+                ?: return Reply.Bad("format langkah \"${raw.take(30)}\" salah")
         return Reply.Ok(move, dialog.find(text)?.groupValues?.get(1)?.trim(' ', '\n', '`', '*') ?: "")
     }
 }

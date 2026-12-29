@@ -58,13 +58,13 @@ private fun PlayTab(vm: GameViewModel) {
             Text("${vm.white} (Putih)\nHalu: ${vm.haluWhite}", color = Gold, fontWeight = if (pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
             Text("${vm.black} (Hitam)\nHalu: ${vm.haluBlack}", color = Blue, fontWeight = if (!pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
         }
+        vm.status?.let { Text(it, color = Gold) }
         ChessBoard(pos, vm.plies.lastOrNull()?.uci, vm.plies.size)
         if (pos.result == null) {
             Button({ if (vm.running) vm.stopDuel() else vm.startDuel() }, Modifier.fillMaxWidth()) {
                 Text(if (vm.running) "Jeda duel" else "Mulai duel otomatis Gemini")
             }
         }
-        vm.status?.let { Text(it) }
         vm.plies.withIndex().toList().takeLast(3).forEach { (i, p) -> Bubble(vm, i, p) }
         if (pos.result != null) {
             Card(Modifier.fillMaxWidth()) {
@@ -134,7 +134,7 @@ private fun SettingsTab(vm: GameViewModel) {
             label = { Text("API key Gemini") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(vm.modelWhite, { vm.setApi(vm.apiKey, it, vm.modelBlack) }, Modifier.fillMaxWidth(), label = { Text("Model Putih") }, singleLine = true)
         OutlinedTextField(vm.modelBlack, { vm.setApi(vm.apiKey, vm.modelWhite, it) }, Modifier.fillMaxWidth(), label = { Text("Model Hitam") }, singleLine = true)
-        Text("Key dibuat di Google AI Studio dan disimpan di HP ini. Kalau sering kena batas kuota, pakai gemini-flash-lite-latest.", style = MaterialTheme.typography.bodySmall)
+        Text("Key dibuat di Google AI Studio dan disimpan di HP ini. Kalau sering kena batas kuota, pakai model flash-lite seperti gemini-3.5-flash-lite.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
