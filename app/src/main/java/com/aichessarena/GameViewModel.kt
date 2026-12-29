@@ -28,6 +28,38 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var running by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
     private var job: Job? = null
+    private var speech: Job? = null
+    private val speaker = Speaker(app)
+    var ttsOn by mutableStateOf(prefs.getBoolean("tts", true)); private set
+    var winsWhite by mutableIntStateOf(prefs.getInt("ww", 0)); private set
+    var winsBlack by mutableIntStateOf(prefs.getInt("wb", 0)); private set
+    var draws by mutableIntStateOf(prefs.getInt("dr", 0)); private set
+
+    fun toggleTts(on: Boolean) {
+        ttsOn = on
+        if (!on) speaker.stop()
+        prefs.edit().putBoolean("tts", on).apply()
+    }
+
+    private fun score(delta: Int) {
+        when (position.winnerWhite) {
+            true -> winsWhite = (winsWhite + delta).coerceAtLeast(0)
+            false -> winsBlack = (winsBlack + delta).coerceAtLeast(0)
+            null -> draws = (draws + delta).coerceAtLeast(0)
+        }
+        saveScore()
+    }
+
+    fun resetScore() { winsWhite = 0; winsBlack = 0; draws = 0; saveScore() }
+
+    private fun saveScore() = prefs.edit().putInt("ww", winsWhite).putInt("wb", winsBlack).putInt("dr", draws).apply()
+
+    private suspend fun speakLast() {
+        val i = plies.lastIndex
+        if (ttsOn && i >= 0) speaker.speak(plies[i].dialog, i % 2 == 0)
+    }
+
+    override fun onCleared() = speaker.shutdown()
 
     fun setApi(key: String, white: String, black: String) {
         apiKey = key; modelWhite = white; modelBlack = black
@@ -48,13 +80,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 val models = (listOf(chosen) + listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest")).distinct()
                 val model = models[retries % models.size]
                 val key = apiKey
+                val started = System.currentTimeMillis()
                 val text = PromptBuilder.build(position, plies, white, black, antiHalu, error, auto = true)
                 try {
                     val reply = withContext(Dispatchers.IO) { Gemini.ask(key, model, text) }
                     retries = 0
-                    fails = if (play(reply)) 0 else fails + 1
+                    if (play(reply)) {
+                        fails = 0
+                        status = "Mendengarkan komentar..."
+                        speakLast()
+                    } else fails++
                     if (fails >= 3) end = "Duel dijeda setelah 3 kali gagal. Jawaban terakhir: ${reply.take(150).ifBlank { "(kosong)" }}"
-                    else if (position.result == null) delay(5_000)
+                    else if (position.result == null) delay((5_000 - (System.currentTimeMillis() - started)).coerceAtLeast(700))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -69,7 +106,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun stopDuel() { job?.cancel(); running = false; status = null }
+    fun stopDuel() { job?.cancel(); speech?.cancel(); speaker.stop(); running = false; status = null }
 
     val activeName get() = if (position.whiteTurn) white else black
     val prompt get() = PromptBuilder.build(position, plies, white, black, antiHalu, error)
@@ -77,7 +114,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun submit() {
         if (position.result != null) return
         if (answer.isBlank()) { message = "Tempel jawaban AI dulu"; return }
-        if (play(answer)) answer = ""
+        if (play(answer)) {
+            answer = ""
+            speech?.cancel()
+            speech = viewModelScope.launch { speakLast() }
+        }
     }
 
     private fun play(text: String): Boolean {
@@ -88,6 +129,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             is Reply.Ok -> {
                 val uci = ChessGame.resolve(position, r.move) ?: return halu("langkah ilegal: ${r.move}").let { false }
                 update(plies + Ply(uci, "", r.dialog))
+                if (position.result != null) score(1)
                 message = "Langkah sah: ${ChessGame.pretty(uci)}"
                 return true
             }
@@ -110,7 +152,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
-    fun undo() { stopDuel(); if (plies.isNotEmpty()) update(plies.dropLast(1)) }
+    fun undo() {
+        stopDuel()
+        if (plies.isEmpty()) return
+        if (position.result != null) score(-1)
+        update(plies.dropLast(1))
+    }
     fun reset() { stopDuel(); haluWhite = 0; haluBlack = 0; answer = ""; update(emptyList()) }
     fun rename(w: String, b: String) { white = w; black = b; save() }
     fun toggleAnti(on: Boolean) { antiHalu = on; save() }

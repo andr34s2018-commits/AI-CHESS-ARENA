@@ -55,8 +55,9 @@ private fun PlayTab(vm: GameViewModel) {
     val pos = vm.position
     Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Text("${vm.white} (Putih)\nHalu: ${vm.haluWhite}", color = Gold, fontWeight = if (pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
-            Text("${vm.black} (Hitam)\nHalu: ${vm.haluBlack}", color = Blue, fontWeight = if (!pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
+            Text("${vm.white} (Putih)\nMenang: ${vm.winsWhite}\nHalu: ${vm.haluWhite}", color = Gold, fontWeight = if (pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
+            Text("Seri: ${vm.draws}")
+            Text("${vm.black} (Hitam)\nMenang: ${vm.winsBlack}\nHalu: ${vm.haluBlack}", color = Blue, fontWeight = if (!pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
         }
         vm.status?.let { Text(it, color = Gold) }
         ChessBoard(pos, vm.plies.lastOrNull()?.uci, vm.plies.size)
@@ -72,6 +73,7 @@ private fun PlayTab(vm: GameViewModel) {
                     val winner = pos.winnerWhite?.let { "Pemenang: ${if (it) vm.white else vm.black}" } ?: "Tidak ada pemenang"
                     Text(pos.result, style = MaterialTheme.typography.headlineSmall, color = Gold)
                     Text("$winner\nTotal langkah: ${vm.plies.size}\nHalu: ${vm.white} ${vm.haluWhite}, ${vm.black} ${vm.haluBlack}")
+                    Button({ vm.reset() }) { Text("Main lagi") }
                 }
             }
             return@Column
@@ -130,6 +132,11 @@ private fun SettingsTab(vm: GameViewModel) {
             }
             Switch(vm.antiHalu, { vm.toggleAnti(it) })
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Suara AI (TTS)", Modifier.weight(1f))
+            Switch(vm.ttsOn, { vm.toggleTts(it) })
+        }
+        OutlinedButton({ vm.resetScore(); vm.message = "Skor kemenangan direset" }) { Text("Reset skor kemenangan") }
         OutlinedTextField(vm.apiKey, { vm.setApi(it, vm.modelWhite, vm.modelBlack) }, Modifier.fillMaxWidth(),
             label = { Text("API key Gemini") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(vm.modelWhite, { vm.setApi(vm.apiKey, it, vm.modelBlack) }, Modifier.fillMaxWidth(), label = { Text("Model Putih") }, singleLine = true)

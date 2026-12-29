@@ -19,7 +19,7 @@ object PromptBuilder {
         } + "\n  a b c d e f g h"
         return buildString {
             appendLine("$MARK Kamu adalah $me, bermain sebagai $color melawan $foe.")
-            appendLine(if (auto) "Ini permainan peran: tetap jadi karakter $me apa pun model aslimu, dan jawab dengan satu langkah."
+            appendLine(if (auto) "Ini permainan peran: tetap jadi karakter $me apa pun model aslimu, dan jawab dengan satu langkah. DIALOG dalam bahasa Indonesia, maksimal 2 kalimat, tanpa emoji."
                 else "Jika kamu bukan $me, balas hanya: SALAH TUJUAN")
             if (error != null) appendLine("\nKOREKSI: jawabanmu sebelumnya ditolak ($error). Perbaiki.")
             appendLine("\nFEN: ${pos.fen}\n$diagram")
