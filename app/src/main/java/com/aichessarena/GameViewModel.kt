@@ -3,6 +3,8 @@ package com.aichessarena
 import android.app.Application
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,23 +22,75 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var answer by mutableStateOf("")
     var message by mutableStateOf<String?>(null)
 
+    var apiKey by mutableStateOf(prefs.getString("key", "")!!); private set
+    var modelWhite by mutableStateOf(prefs.getString("mw", "gemini-flash-latest")!!); private set
+    var modelBlack by mutableStateOf(prefs.getString("mb", "gemini-flash-latest")!!); private set
+    var running by mutableStateOf(false); private set
+    var status by mutableStateOf<String?>(null); private set
+    private var job: Job? = null
+
+    fun setApi(key: String, white: String, black: String) {
+        apiKey = key; modelWhite = white; modelBlack = black
+        prefs.edit().putString("key", key).putString("mw", white).putString("mb", black).apply()
+    }
+
+    fun startDuel() {
+        if (running || position.result != null) return
+        if (apiKey.isBlank()) { message = "Isi API key Gemini di Pengaturan"; return }
+        running = true
+        job = viewModelScope.launch {
+            var fails = 0
+            var retries = 0
+            var end: String? = null
+            while (position.result == null && end == null) {
+                status = "$activeName sedang berpikir..."
+                val model = if (position.whiteTurn) modelWhite else modelBlack
+                val key = apiKey
+                val text = prompt
+                try {
+                    val reply = withContext(Dispatchers.IO) { Gemini.ask(key, model, text) }
+                    retries = 0
+                    fails = if (play(reply)) 0 else fails + 1
+                    if (fails >= 3) end = "Duel dijeda: gagal 3 kali berturut-turut"
+                    else if (position.result == null) delay(6_000)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (e is ApiError && (e.code == 429 || e.code == 503) && ++retries <= 3) {
+                        status = "Server sibuk atau kuota penuh, coba lagi 30 detik"
+                        delay(30_000)
+                    } else end = "Duel dijeda. ${e.message}"
+                }
+            }
+            status = end
+            running = false
+        }
+    }
+
+    fun stopDuel() { job?.cancel(); running = false; status = null }
+
     val activeName get() = if (position.whiteTurn) white else black
     val prompt get() = PromptBuilder.build(position, plies, white, black, antiHalu, error)
 
     fun submit() {
         if (position.result != null) return
         if (answer.isBlank()) { message = "Tempel jawaban AI dulu"; return }
-        when (val r = ResponseParser.parse(answer)) {
+        if (play(answer)) answer = ""
+    }
+
+    private fun play(text: String): Boolean {
+        when (val r = ResponseParser.parse(text)) {
             Reply.IsPrompt -> message = "Itu promptnya, bukan jawaban AI"
             Reply.WrongTarget -> message = "Salah tujuan: kirim prompt ini ke $activeName"
             is Reply.Bad -> halu(r.reason)
             is Reply.Ok -> {
-                val uci = ChessGame.resolve(position, r.move) ?: return halu("langkah ilegal: ${r.move}")
+                val uci = ChessGame.resolve(position, r.move) ?: return halu("langkah ilegal: ${r.move}").let { false }
                 update(plies + Ply(uci, "", r.dialog))
-                answer = ""
                 message = "Langkah sah: ${ChessGame.pretty(uci)}"
+                return true
             }
         }
+        return false
     }
 
     private fun halu(reason: String) {
@@ -54,8 +108,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
-    fun undo() { if (plies.isNotEmpty()) update(plies.dropLast(1)) }
-    fun reset() { haluWhite = 0; haluBlack = 0; answer = ""; update(emptyList()) }
+    fun undo() { stopDuel(); if (plies.isNotEmpty()) update(plies.dropLast(1)) }
+    fun reset() { stopDuel(); haluWhite = 0; haluBlack = 0; answer = ""; update(emptyList()) }
     fun rename(w: String, b: String) { white = w; black = b; save() }
     fun toggleAnti(on: Boolean) { antiHalu = on; save() }
 

@@ -24,7 +24,9 @@ object PromptBuilder {
             appendLine("\nFEN: ${pos.fen}\n$diagram")
             appendLine("\nRiwayat SAN: ${ChessGame.movetext(pos.san).ifEmpty { "(belum ada)" }}")
             appendLine("Riwayat UCI: ${plies.joinToString(" ") { it.uci }.ifEmpty { "(belum ada)" }}")
-            plies.lastOrNull()?.let { if (it.dialog.isNotBlank()) appendLine("Ucapan $foe: \"${it.dialog}\"") }
+            val chat = plies.withIndex().toList().takeLast(6).filter { it.value.dialog.isNotBlank() }
+                .joinToString("\n") { (i, p) -> "${if (i % 2 == 0) white else black}: ${p.dialog}" }
+            if (chat.isNotEmpty()) appendLine("\nObrolan terakhir:\n$chat\nDi DIALOG, balas ucapan $foe secara nyambung.")
             if (antiHalu) appendLine("\nLangkah legal (WAJIB pilih salah satu): ${pos.legal.joinToString(", ") { ChessGame.pretty(it) }}")
             appendLine("\nJawab PERSIS dengan format:")
             appendLine("LANGKAH: asal-tujuan (contoh: e2-e4; promosi: e7-e8=Q)")

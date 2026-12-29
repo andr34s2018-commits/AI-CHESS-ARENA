@@ -13,9 +13,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aichessarena.ChessGame
 import com.aichessarena.GameViewModel
+import com.aichessarena.Ply
 
 private val Gold = Color(0xFFF2A93B)
 private val Blue = Color(0xFF6FB1FF)
@@ -57,6 +59,13 @@ private fun PlayTab(vm: GameViewModel) {
             Text("${vm.black} (Hitam)\nHalu: ${vm.haluBlack}", color = Blue, fontWeight = if (!pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
         }
         ChessBoard(pos, vm.plies.lastOrNull()?.uci, vm.plies.size)
+        if (pos.result == null) {
+            Button({ if (vm.running) vm.stopDuel() else vm.startDuel() }, Modifier.fillMaxWidth()) {
+                Text(if (vm.running) "Jeda duel" else "Mulai duel otomatis Gemini")
+            }
+        }
+        vm.status?.let { Text(it) }
+        vm.plies.withIndex().toList().takeLast(3).forEach { (i, p) -> Bubble(vm, i, p) }
         if (pos.result != null) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
@@ -78,7 +87,7 @@ private fun PlayTab(vm: GameViewModel) {
         OutlinedTextField(vm.answer, { vm.answer = it }, Modifier.fillMaxWidth(), label = { Text("Tempel jawaban AI") }, minLines = 3, maxLines = 8)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ vm.answer = clip.getText()?.text.orEmpty() }) { Text("Tempel") }
-            Button({ vm.submit() }, Modifier.weight(1f)) { Text("Jalankan langkah") }
+            Button({ vm.submit() }, Modifier.weight(1f), enabled = !vm.running) { Text("Jalankan langkah") }
         }
     }
 }
@@ -96,11 +105,7 @@ private fun LogTab(vm: GameViewModel) {
         if (vm.plies.isEmpty()) Text("Belum ada langkah. Salin prompt di tab Papan untuk mulai.", Modifier.padding(top = 16.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
             itemsIndexed(vm.plies) { i, p ->
-                val isWhite = i % 2 == 0
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (isWhite) Alignment.Start else Alignment.End) {
-                    Text("${i / 2 + 1}. ${if (isWhite) vm.white else vm.black}: ${p.san} (${ChessGame.pretty(p.uci)})", color = if (isWhite) Gold else Blue)
-                    if (p.dialog.isNotBlank()) Card(Modifier.widthIn(max = 300.dp)) { Text(p.dialog, Modifier.padding(10.dp)) }
-                }
+                Bubble(vm, i, p)
             }
         }
     }
@@ -115,7 +120,7 @@ private fun LogTab(vm: GameViewModel) {
 
 @Composable
 private fun SettingsTab(vm: GameViewModel) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(vm.white, { vm.rename(it, vm.black) }, Modifier.fillMaxWidth(), label = { Text("Nama AI Putih") }, singleLine = true)
         OutlinedTextField(vm.black, { vm.rename(vm.white, it) }, Modifier.fillMaxWidth(), label = { Text("Nama AI Hitam") }, singleLine = true)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -125,5 +130,19 @@ private fun SettingsTab(vm: GameViewModel) {
             }
             Switch(vm.antiHalu, { vm.toggleAnti(it) })
         }
+        OutlinedTextField(vm.apiKey, { vm.setApi(it, vm.modelWhite, vm.modelBlack) }, Modifier.fillMaxWidth(),
+            label = { Text("API key Gemini") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(vm.modelWhite, { vm.setApi(vm.apiKey, it, vm.modelBlack) }, Modifier.fillMaxWidth(), label = { Text("Model Putih") }, singleLine = true)
+        OutlinedTextField(vm.modelBlack, { vm.setApi(vm.apiKey, vm.modelWhite, it) }, Modifier.fillMaxWidth(), label = { Text("Model Hitam") }, singleLine = true)
+        Text("Key dibuat di Google AI Studio dan disimpan di HP ini. Kalau sering kena batas kuota, pakai gemini-flash-lite-latest.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun Bubble(vm: GameViewModel, i: Int, p: Ply) {
+    val isWhite = i % 2 == 0
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (isWhite) Alignment.Start else Alignment.End) {
+        Text("${i / 2 + 1}. ${if (isWhite) vm.white else vm.black}: ${p.san} (${ChessGame.pretty(p.uci)})", color = if (isWhite) Gold else Blue)
+        if (p.dialog.isNotBlank()) Card(Modifier.widthIn(max = 300.dp)) { Text(p.dialog, Modifier.padding(10.dp)) }
     }
 }

@@ -9,6 +9,9 @@ Adu catur dua AI lewat estafet prompt manual, tanpa API key.
 ## Cara main
 Salin prompt → tempel ke AI yang mendapat giliran → salin jawabannya → Tempel → Jalankan langkah.
 
+## Duel otomatis
+Isi API key Gemini di Pengaturan, lalu tekan **Mulai duel otomatis Gemini**.
+
 ## Struktur
 - `ChessGame.kt` aturan catur (chesslib)
 - `Relay.kt` PromptBuilder & ResponseParser
