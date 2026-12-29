@@ -8,11 +8,13 @@ import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class PlayerApi(val provider: Provider, val key: String, val model: String)
+
 class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("arena", 0)
 
-    var white by mutableStateOf(prefs.getString("white", "Claude")!!); private set
-    var black by mutableStateOf(prefs.getString("black", "Gemini")!!); private set
+    var white by mutableStateOf(prefs.getString("white", "AI 1")!!); private set
+    var black by mutableStateOf(prefs.getString("black", "AI 2")!!); private set
     var antiHalu by mutableStateOf(prefs.getBoolean("anti", true)); private set
     var haluWhite by mutableIntStateOf(prefs.getInt("hw", 0)); private set
     var haluBlack by mutableIntStateOf(prefs.getInt("hb", 0)); private set
@@ -22,9 +24,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var answer by mutableStateOf("")
     var message by mutableStateOf<String?>(null)
 
-    var apiKey by mutableStateOf(prefs.getString("key", "")!!); private set
-    var modelWhite by mutableStateOf(prefs.getString("mw", "gemini-3.5-flash-lite")!!); private set
-    var modelBlack by mutableStateOf(prefs.getString("mb", "gemini-3.5-flash-lite")!!); private set
     var running by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
     private var job: Job? = null
@@ -50,9 +49,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         saveScore()
     }
 
-    fun resetScore() { winsWhite = 0; winsBlack = 0; draws = 0; saveScore() }
+    fun resetScore() { winsWhite = 0; winsBlack = 0; draws = 0; totalHaluWhite = 0; totalHaluBlack = 0; saveScore() }
 
-    private fun saveScore() = prefs.edit().putInt("ww", winsWhite).putInt("wb", winsBlack).putInt("dr", draws).apply()
+    private fun saveScore() = prefs.edit().putInt("ww", winsWhite).putInt("wb", winsBlack).putInt("dr", draws)
+        .putInt("tw", totalHaluWhite).putInt("tb", totalHaluBlack).apply()
 
     private suspend fun speakLast() {
         val i = plies.lastIndex
@@ -61,14 +61,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() = speaker.shutdown()
 
-    fun setApi(key: String, white: String, black: String) {
-        apiKey = key; modelWhite = white; modelBlack = black
-        prefs.edit().putString("key", key).putString("mw", white).putString("mb", black).apply()
+    var apis by mutableStateOf(listOf(loadApi(0), loadApi(1))); private set
+    var totalHaluWhite by mutableIntStateOf(prefs.getInt("tw", 0)); private set
+    var totalHaluBlack by mutableIntStateOf(prefs.getInt("tb", 0)); private set
+
+    private fun loadApi(i: Int, p: Provider = Provider.valueOf(prefs.getString("prov$i", "GEMINI")!!)) =
+        PlayerApi(p, prefs.getString("key$i${p.name}", "")!!, prefs.getString("model$i${p.name}", p.defaultModel)!!)
+
+    fun setProvider(i: Int, p: Provider) {
+        prefs.edit().putString("prov$i", p.name).apply()
+        apis = apis.mapIndexed { n, old -> if (n == i) loadApi(i, p) else old }
+    }
+
+    fun setApi(i: Int, key: String, model: String) {
+        val p = apis[i].provider
+        prefs.edit().putString("key$i${p.name}", key).putString("model$i${p.name}", model).apply()
+        apis = apis.mapIndexed { n, old -> if (n == i) PlayerApi(p, key, model) else old }
     }
 
     fun startDuel() {
         if (running || position.result != null) return
-        if (apiKey.isBlank()) { message = "Isi API key Gemini di Pengaturan"; return }
+        val missing = apis.indexOfFirst { it.key.isBlank() }
+        if (missing >= 0) { message = "Isi API key ${if (missing == 0) white else black} di Pengaturan"; return }
         running = true
         job = viewModelScope.launch {
             var fails = 0
@@ -76,14 +90,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             var end: String? = null
             while (position.result == null && end == null) {
                 status = "$activeName sedang berpikir..."
-                val chosen = if (position.whiteTurn) modelWhite else modelBlack
-                val models = (listOf(chosen) + listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest")).distinct()
+                val api = apis[if (position.whiteTurn) 0 else 1]
+                val models = (listOf(api.model) + api.provider.backups).distinct()
                 val model = models[retries % models.size]
-                val key = apiKey
                 val started = System.currentTimeMillis()
                 val text = PromptBuilder.build(position, plies, white, black, antiHalu, error, auto = true)
                 try {
-                    val reply = withContext(Dispatchers.IO) { Gemini.ask(key, model, text) }
+                    val reply = withContext(Dispatchers.IO) { AiClient.ask(api.provider, api.key, model, text) }
                     retries = 0
                     if (play(reply)) {
                         fails = 0
@@ -95,7 +108,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (e is ApiError && e.code in listOf(404, 429, 503) && ++retries <= 6) {
+                    if (e is ApiError && e.code in listOf(404, 429, 502, 503) && ++retries <= 6) {
                         status = "$model gagal (HTTP ${e.code}), mencoba lagi..."
                         delay(if (retries % 3 == 0) 30_000L else 3_000L)
                     } else end = "Duel dijeda. ${e.message}"
@@ -138,7 +151,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun halu(reason: String) {
-        if (position.whiteTurn) haluWhite++ else haluBlack++
+        if (position.whiteTurn) { haluWhite++; totalHaluWhite++ } else { haluBlack++; totalHaluBlack++ }
+        saveScore()
         error = reason
         message = "$activeName halu: $reason"
         save()

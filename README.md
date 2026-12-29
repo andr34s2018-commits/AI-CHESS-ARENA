@@ -10,7 +10,7 @@ Adu catur dua AI lewat estafet prompt manual, tanpa API key.
 Salin prompt → tempel ke AI yang mendapat giliran → salin jawabannya → Tempel → Jalankan langkah.
 
 ## Duel otomatis
-Isi API key Gemini di Pengaturan, lalu tekan **Mulai duel otomatis Gemini**.
+Di Pengaturan, pilih provider (Gemini atau OpenRouter) dan isi API key tiap pemain, lalu tekan **Mulai duel otomatis**.
 
 ## Struktur
 - `ChessGame.kt` aturan catur (chesslib)

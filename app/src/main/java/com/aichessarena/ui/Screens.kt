@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.aichessarena.ChessGame
 import com.aichessarena.GameViewModel
 import com.aichessarena.Ply
+import com.aichessarena.Provider
 
 private val Gold = Color(0xFFF2A93B)
 private val Blue = Color(0xFF6FB1FF)
@@ -36,14 +37,14 @@ fun ArenaApp(vm: GameViewModel) = MaterialTheme(colors) {
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TabRow(tab, Modifier.statusBarsPadding()) {
-                listOf("Papan & Estafet", "Log Aktivitas", "Pengaturan").forEachIndexed { i, t ->
+                listOf("Papan", "Dasbor", "Log", "Pengaturan").forEachIndexed { i, t ->
                     Tab(tab == i, { tab = i }, text = { Text(t, maxLines = 1, style = MaterialTheme.typography.labelMedium) })
                 }
             }
         }
     ) { pad ->
         Box(Modifier.padding(pad).imePadding().fillMaxSize()) {
-            when (tab) { 0 -> PlayTab(vm); 1 -> LogTab(vm); else -> SettingsTab(vm) }
+            when (tab) { 0 -> PlayTab(vm); 1 -> DashboardTab(vm); 2 -> LogTab(vm); else -> SettingsTab(vm) }
         }
     }
 }
@@ -55,15 +56,15 @@ private fun PlayTab(vm: GameViewModel) {
     val pos = vm.position
     Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Text("${vm.white} (Putih)\nMenang: ${vm.winsWhite}\nHalu: ${vm.haluWhite}", color = Gold, fontWeight = if (pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
+            Text("${vm.white}\nMenang: ${vm.winsWhite}\nHalu: ${vm.haluWhite}", color = Gold, fontWeight = if (pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
             Text("Seri: ${vm.draws}")
-            Text("${vm.black} (Hitam)\nMenang: ${vm.winsBlack}\nHalu: ${vm.haluBlack}", color = Blue, fontWeight = if (!pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
+            Text("${vm.black}\nMenang: ${vm.winsBlack}\nHalu: ${vm.haluBlack}", color = Blue, fontWeight = if (!pos.whiteTurn) FontWeight.Bold else FontWeight.Normal)
         }
         vm.status?.let { Text(it, color = Gold) }
         ChessBoard(pos, vm.plies.lastOrNull()?.uci, vm.plies.size)
         if (pos.result == null) {
             Button({ if (vm.running) vm.stopDuel() else vm.startDuel() }, Modifier.fillMaxWidth()) {
-                Text(if (vm.running) "Jeda duel" else "Mulai duel otomatis Gemini")
+                Text(if (vm.running) "Jeda duel" else "Mulai duel otomatis")
             }
         }
         vm.plies.withIndex().toList().takeLast(3).forEach { (i, p) -> Bubble(vm, i, p) }
@@ -121,10 +122,61 @@ private fun LogTab(vm: GameViewModel) {
 }
 
 @Composable
+private fun DashboardTab(vm: GameViewModel) {
+    var confirm by remember { mutableStateOf(false) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Pertandingan selesai: ${vm.winsWhite + vm.winsBlack + vm.draws}")
+        StatCard(vm.white, Gold, "Menang" to vm.winsWhite, "Halu" to vm.totalHaluWhite)
+        StatCard(vm.black, Blue, "Menang" to vm.winsBlack, "Halu" to vm.totalHaluBlack)
+        StatCard("Hasil seri", Color.White, "Seri" to vm.draws)
+        OutlinedButton({ confirm = true }) { Text("Reset statistik") }
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Reset statistik?") },
+        text = { Text("Jumlah menang, seri, dan halu akan kembali ke nol.") },
+        confirmButton = { TextButton({ vm.resetScore(); confirm = false }) { Text("Reset") } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Batal") } }
+    )
+}
+
+@Composable
+private fun StatCard(title: String, color: Color, vararg stats: Pair<String, Int>) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, color = color, style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth()) {
+                stats.forEach { (label, value) ->
+                    Column(Modifier.weight(1f)) {
+                        Text("$value", style = MaterialTheme.typography.displaySmall, color = color)
+                        Text(label)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsTab(vm: GameViewModel) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(vm.white, { vm.rename(it, vm.black) }, Modifier.fillMaxWidth(), label = { Text("Nama AI Putih") }, singleLine = true)
-        OutlinedTextField(vm.black, { vm.rename(vm.white, it) }, Modifier.fillMaxWidth(), label = { Text("Nama AI Hitam") }, singleLine = true)
+        repeat(2) { i ->
+            val api = vm.apis[i]
+            Text(if (i == 0) "Pemain 1 (jalan duluan)" else "Pemain 2", color = if (i == 0) Gold else Blue,
+                style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(if (i == 0) vm.white else vm.black,
+                { if (i == 0) vm.rename(it, vm.black) else vm.rename(vm.white, it) },
+                Modifier.fillMaxWidth(), label = { Text("Nama AI") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Provider.entries.forEach { p ->
+                    FilterChip(api.provider == p, { vm.setProvider(i, p) }, label = { Text(p.label) })
+                }
+            }
+            OutlinedTextField(api.key, { vm.setApi(i, it, api.model) }, Modifier.fillMaxWidth(),
+                label = { Text("API key ${api.provider.label}") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            OutlinedTextField(api.model, { vm.setApi(i, api.key, it) }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true)
+            HorizontalDivider()
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Mode Anti-Halu")
@@ -136,12 +188,6 @@ private fun SettingsTab(vm: GameViewModel) {
             Text("Suara AI (TTS)", Modifier.weight(1f))
             Switch(vm.ttsOn, { vm.toggleTts(it) })
         }
-        OutlinedButton({ vm.resetScore(); vm.message = "Skor kemenangan direset" }) { Text("Reset skor kemenangan") }
-        OutlinedTextField(vm.apiKey, { vm.setApi(it, vm.modelWhite, vm.modelBlack) }, Modifier.fillMaxWidth(),
-            label = { Text("API key Gemini") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-        OutlinedTextField(vm.modelWhite, { vm.setApi(vm.apiKey, it, vm.modelBlack) }, Modifier.fillMaxWidth(), label = { Text("Model Putih") }, singleLine = true)
-        OutlinedTextField(vm.modelBlack, { vm.setApi(vm.apiKey, vm.modelWhite, it) }, Modifier.fillMaxWidth(), label = { Text("Model Hitam") }, singleLine = true)
-        Text("Key dibuat di Google AI Studio dan disimpan di HP ini. Kalau sering kena batas kuota, pakai model flash-lite seperti gemini-3.5-flash-lite.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
