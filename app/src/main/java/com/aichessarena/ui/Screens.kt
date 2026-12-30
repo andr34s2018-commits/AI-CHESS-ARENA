@@ -175,6 +175,8 @@ private fun SettingsTab(vm: GameViewModel) {
             OutlinedTextField(api.key, { vm.setApi(i, it, api.model) }, Modifier.fillMaxWidth(),
                 label = { Text("API key ${api.provider.label}") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             OutlinedTextField(api.model, { vm.setApi(i, api.key, it) }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true)
+            OutlinedButton({ vm.test(i) }) { Text("Tes koneksi") }
+            if (vm.testResult[i].isNotEmpty()) Text(vm.testResult[i], style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

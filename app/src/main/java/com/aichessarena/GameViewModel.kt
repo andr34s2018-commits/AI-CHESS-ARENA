@@ -79,6 +79,24 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         apis = apis.mapIndexed { n, old -> if (n == i) PlayerApi(p, key, model) else old }
     }
 
+    var testResult by mutableStateOf(listOf("", "")); private set
+
+    private fun showTest(i: Int, text: String) { testResult = testResult.mapIndexed { n, old -> if (n == i) text else old } }
+
+    fun test(i: Int) {
+        val api = apis[i]
+        if (api.key.isBlank()) return showTest(i, "Isi API key dulu")
+        showTest(i, "Menguji ${api.model}...")
+        viewModelScope.launch {
+            showTest(i, try {
+                val reply = withContext(Dispatchers.IO) { AiClient.ask(api.provider, api.key, api.model, "Balas hanya dengan kata: OK") }
+                "Berhasil. Jawaban: ${reply.take(80)}"
+            } catch (e: Exception) {
+                "Gagal. ${e.message}"
+            })
+        }
+    }
+
     fun startDuel() {
         if (running || position.result != null) return
         val missing = apis.indexOfFirst { it.key.isBlank() }
@@ -108,8 +126,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (e is ApiError && e.code in listOf(404, 429, 502, 503) && ++retries <= 6) {
-                        status = "$model gagal (HTTP ${e.code}), mencoba lagi..."
+                    val temporary = e is java.net.SocketTimeoutException ||
+                        (e is ApiError && e.code in listOf(404, 408, 429, 500, 502, 503))
+                    if (temporary && ++retries <= 6) {
+                        status = "$model gagal: ${e.message}\nMencoba lagi..."
                         delay(if (retries % 3 == 0) 30_000L else 3_000L)
                     } else end = "Duel dijeda. ${e.message}"
                 }
