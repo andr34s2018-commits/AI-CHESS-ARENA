@@ -51,7 +51,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         saveScore()
     }
 
-    fun resetScore() { winsWhite = 0; winsBlack = 0; draws = 0; totalHaluWhite = 0; totalHaluBlack = 0; setGames(emptyList()); saveScore() }
+    fun resetScore() { winsWhite = 0; winsBlack = 0; draws = 0; totalHaluWhite = 0; totalHaluBlack = 0; storeGames(emptyList()); saveScore() }
 
     private fun saveScore() = prefs.edit().putInt("ww", winsWhite).putInt("wb", winsBlack).putInt("dr", draws)
         .putInt("tw", totalHaluWhite).putInt("tb", totalHaluBlack).apply()
@@ -153,7 +153,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         return List(a.length()) { a.getJSONObject(it).run { GameRecord(getInt("w"), getInt("n"), getString("r")) } }
     }
 
-    private fun setGames(list: List<GameRecord>) {
+    private fun storeGames(list: List<GameRecord>) {
         games = list
         val a = JSONArray(list.map { JSONObject().put("w", it.winner).put("n", it.moves).put("r", it.reason) })
         prefs.edit().putString("games", a.toString()).apply()
@@ -163,7 +163,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val result = position.result ?: return
         score(1)
         val winner = when (position.winnerWhite) { true -> 0; false -> 1; null -> -1 }
-        setGames(games + GameRecord(winner, plies.size, result))
+        storeGames(games + GameRecord(winner, plies.size, result))
     }
 
     val activeName get() = if (position.whiteTurn) white else black
@@ -222,7 +222,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun undo() {
         stopDuel()
         if (plies.isEmpty()) return
-        if (position.result != null) { score(-1); setGames(games.dropLast(1)) }
+        if (position.result != null) { score(-1); storeGames(games.dropLast(1)) }
         update(plies.dropLast(1))
     }
     fun reset() { stopDuel(); haluWhite = 0; haluBlack = 0; answer = ""; update(emptyList()) }
