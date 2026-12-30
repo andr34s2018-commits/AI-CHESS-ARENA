@@ -105,7 +105,8 @@ object ChessGame {
         val piece = pos.squares[index(uci)]
         val target = pos.squares[index(uci.substring(2))]
         fun mine(c: Char) = c != ' ' && c.isUpperCase() == pos.whiteTurn
-        if (!mine(piece) || mine(target)) return null
+        // Raja hanya boleh dimakan lewat langkah sah, supaya permainan tidak selesai dalam satu teleport.
+        if (!mine(piece) || mine(target) || target.lowercaseChar() == 'k') return null
         val promotes = piece.lowercaseChar() == 'p' && uci[3] == if (pos.whiteTurn) '8' else '1'
         return uci.take(4) + if (promotes) uci.drop(4).ifEmpty { "q" } else ""
     }

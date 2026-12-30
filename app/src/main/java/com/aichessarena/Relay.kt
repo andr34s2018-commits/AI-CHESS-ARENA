@@ -10,13 +10,39 @@ sealed interface Reply {
 object PromptBuilder {
     const val MARK = "[AI CHESS ARENA]"
 
+    private fun diagram(pos: Position) = (7 downTo 0).joinToString("\n") { r ->
+        "${r + 1} " + (0..7).joinToString(" ") { f -> pos.squares[r * 8 + f].let { if (it == ' ') "." else "$it" } }
+    } + "\n  a b c d e f g h"
+
+    /** Mode Bebas: tanpa contoh langkah, strategi, atau aturan catur. Hanya format agar bisa dibaca. */
+    private fun freePrompt(pos: Position, plies: List<Ply>, white: String, black: String, error: String?): String {
+        val me = if (pos.whiteTurn) white else black
+        val foe = if (pos.whiteTurn) black else white
+        val mine = pos.squares.withIndex().filter { (_, p) -> p != ' ' && p.isUpperCase() == pos.whiteTurn }
+            .joinToString(", ") { (i, p) -> "${p.uppercaseChar()} di ${'a' + i % 8}${i / 8 + 1}" }
+        return buildString {
+            appendLine("$MARK Kamu $me, berhadapan dengan $foe di papan 8x8. Bidakmu huruf ${if (pos.whiteTurn) "BESAR" else "kecil"}.")
+            appendLine(diagram(pos))
+            appendLine("Bidakmu: $mine")
+            plies.lastOrNull()?.let {
+                val said = if (it.dialog.isBlank()) "" else " sambil berkata: \"${it.dialog}\""
+                appendLine("$foe baru saja memindahkan ${ChessGame.pretty(it.uci)}$said")
+            }
+            if (error != null) appendLine("Pilihanmu sebelumnya tidak bisa dijalankan ($error). Pilih yang lain.")
+            appendLine("\nKamu bebas total. Aturan catur, strategi, dan pembukaan tidak mengikatmu: pindahkan bidakmu yang mana saja ke petak mana saja, sesuka hatimu.")
+            appendLine("Hanya dua hal yang tidak bisa: memakan bidak sendiri, dan memakan raja lawan dengan langkah yang tidak sah.")
+            appendLine("Tulis dua baris ini supaya aplikasi bisa membacanya:")
+            appendLine("LANGKAH: petakasal-petaktujuan")
+            append("DIALOG: ucapanmu (bahasa Indonesia, singkat, tanpa emoji)")
+        }
+    }
+
     fun build(pos: Position, plies: List<Ply>, white: String, black: String, antiHalu: Boolean, error: String?, auto: Boolean = false, free: Boolean = false): String {
+        if (free) return freePrompt(pos, plies, white, black, error)
         val me = if (pos.whiteTurn) white else black
         val foe = if (pos.whiteTurn) black else white
         val color = if (pos.whiteTurn) "PUTIH (huruf besar)" else "HITAM (huruf kecil)"
-        val diagram = (7 downTo 0).joinToString("\n") { r ->
-            "${r + 1} " + (0..7).joinToString(" ") { f -> pos.squares[r * 8 + f].let { if (it == ' ') "." else "$it" } }
-        } + "\n  a b c d e f g h"
+        val diagram = diagram(pos)
         return buildString {
             appendLine("$MARK Kamu adalah $me, bermain sebagai $color melawan $foe.")
             appendLine(if (auto) "Ini permainan peran: tetap jadi karakter $me apa pun model aslimu, dan jawab dengan satu langkah. DIALOG dalam bahasa Indonesia, maksimal 2 kalimat, tanpa emoji."
@@ -28,8 +54,7 @@ object PromptBuilder {
             val chat = plies.withIndex().toList().takeLast(6).filter { it.value.dialog.isNotBlank() }
                 .joinToString("\n") { (i, p) -> "${if (i % 2 == 0) white else black}: ${p.dialog}" }
             if (chat.isNotEmpty()) appendLine("\nObrolan terakhir:\n$chat\nDi DIALOG, balas ucapan $foe secara nyambung.")
-            if (free) appendLine("\nMainkan sesukamu dengan gayamu sendiri. Tidak ada daftar langkah atau arahan strategi.")
-            if (antiHalu && !free) appendLine("\nLangkah legal (WAJIB pilih salah satu): ${pos.legal.joinToString(", ") { ChessGame.pretty(it) }}")
+            if (antiHalu) appendLine("\nLangkah legal (WAJIB pilih salah satu): ${pos.legal.joinToString(", ") { ChessGame.pretty(it) }}")
             appendLine("\nJawab PERSIS dengan format:")
             appendLine("LANGKAH: asal-tujuan (contoh: e2-e4; promosi: e7-e8=Q)")
             append("DIALOG: komentar singkat / psywar")

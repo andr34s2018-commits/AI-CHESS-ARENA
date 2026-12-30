@@ -192,7 +192,7 @@ private fun SettingsTab(vm: GameViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Mode Bebas")
-                Text("AI bergerak tanpa daftar langkah. Langkah ilegal tetap dijalankan dan dihitung halu.", style = MaterialTheme.typography.bodySmall)
+                Text("AI diberi tahu bebas bergerak tanpa aturan. Langkah ilegal tetap dijalankan dan dihitung halu.", style = MaterialTheme.typography.bodySmall)
             }
             Switch(vm.freeMode, { vm.toggleFree(it) })
         }
