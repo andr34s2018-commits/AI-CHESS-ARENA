@@ -10,6 +10,8 @@ import org.json.JSONObject
 
 data class PlayerApi(val provider: Provider, val key: String, val model: String)
 
+data class GameRecord(val winner: Int, val moves: Int, val reason: String)
+
 class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("arena", 0)
 
@@ -49,7 +51,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         saveScore()
     }
 
-    fun resetScore() { winsWhite = 0; winsBlack = 0; draws = 0; totalHaluWhite = 0; totalHaluBlack = 0; saveScore() }
+    fun resetScore() { winsWhite = 0; winsBlack = 0; draws = 0; totalHaluWhite = 0; totalHaluBlack = 0; setGames(emptyList()); saveScore() }
 
     private fun saveScore() = prefs.edit().putInt("ww", winsWhite).putInt("wb", winsBlack).putInt("dr", draws)
         .putInt("tw", totalHaluWhite).putInt("tb", totalHaluBlack).apply()
@@ -112,7 +114,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 val models = (listOf(api.model) + api.provider.backups).distinct()
                 val model = models[retries % models.size]
                 val started = System.currentTimeMillis()
-                val text = PromptBuilder.build(position, plies, white, black, antiHalu, error, auto = true)
+                val text = PromptBuilder.build(position, plies, white, black, antiHalu, error, auto = true, free = freeMode)
                 try {
                     val reply = withContext(Dispatchers.IO) { AiClient.ask(api.provider, api.key, model, text) }
                     retries = 0
@@ -141,8 +143,31 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopDuel() { job?.cancel(); speech?.cancel(); speaker.stop(); running = false; status = null }
 
+    var freeMode by mutableStateOf(prefs.getBoolean("free", true)); private set
+    var games by mutableStateOf(loadGames()); private set
+
+    fun toggleFree(on: Boolean) { freeMode = on; error = null; prefs.edit().putBoolean("free", on).apply() }
+
+    private fun loadGames(): List<GameRecord> {
+        val a = JSONArray(prefs.getString("games", "[]"))
+        return List(a.length()) { a.getJSONObject(it).run { GameRecord(getInt("w"), getInt("n"), getString("r")) } }
+    }
+
+    private fun setGames(list: List<GameRecord>) {
+        games = list
+        val a = JSONArray(list.map { JSONObject().put("w", it.winner).put("n", it.moves).put("r", it.reason) })
+        prefs.edit().putString("games", a.toString()).apply()
+    }
+
+    private fun finishGame() {
+        val result = position.result ?: return
+        score(1)
+        val winner = when (position.winnerWhite) { true -> 0; false -> 1; null -> -1 }
+        setGames(games + GameRecord(winner, plies.size, result))
+    }
+
     val activeName get() = if (position.whiteTurn) white else black
-    val prompt get() = PromptBuilder.build(position, plies, white, black, antiHalu, error)
+    val prompt get() = PromptBuilder.build(position, plies, white, black, antiHalu, error, free = freeMode)
 
     fun submit() {
         if (position.result != null) return
@@ -160,19 +185,27 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             Reply.WrongTarget -> message = "Salah tujuan: kirim prompt ini ke $activeName"
             is Reply.Bad -> halu(r.reason)
             is Reply.Ok -> {
-                val uci = ChessGame.resolve(position, r.move) ?: return halu("langkah ilegal: ${r.move}").let { false }
+                val uci = ChessGame.resolve(position, r.move, freeMode) ?: return halu("langkah ilegal: ${r.move}").let { false }
+                val illegal = uci !in position.legal
+                val mover = activeName
+                if (illegal) countHalu()
                 update(plies + Ply(uci, "", r.dialog))
-                if (position.result != null) score(1)
-                message = "Langkah sah: ${ChessGame.pretty(uci)}"
+                finishGame()
+                message = if (illegal) "$mover halu, langkah ilegal tetap dijalankan: ${ChessGame.pretty(uci)}"
+                    else "Langkah sah: ${ChessGame.pretty(uci)}"
                 return true
             }
         }
         return false
     }
 
-    private fun halu(reason: String) {
+    private fun countHalu() {
         if (position.whiteTurn) { haluWhite++; totalHaluWhite++ } else { haluBlack++; totalHaluBlack++ }
         saveScore()
+    }
+
+    private fun halu(reason: String) {
+        countHalu()
         error = reason
         message = "$activeName halu: $reason"
         save()
@@ -189,7 +222,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun undo() {
         stopDuel()
         if (plies.isEmpty()) return
-        if (position.result != null) score(-1)
+        if (position.result != null) { score(-1); setGames(games.dropLast(1)) }
         update(plies.dropLast(1))
     }
     fun reset() { stopDuel(); haluWhite = 0; haluBlack = 0; answer = ""; update(emptyList()) }

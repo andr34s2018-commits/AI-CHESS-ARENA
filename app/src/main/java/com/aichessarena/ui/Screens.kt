@@ -129,12 +129,22 @@ private fun DashboardTab(vm: GameViewModel) {
         StatCard(vm.white, Gold, "Menang" to vm.winsWhite, "Halu" to vm.totalHaluWhite)
         StatCard(vm.black, Blue, "Menang" to vm.winsBlack, "Halu" to vm.totalHaluBlack)
         StatCard("Hasil seri", Color.White, "Seri" to vm.draws)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Permainan selesai dalam berapa langkah", style = MaterialTheme.typography.titleMedium)
+                if (vm.games.isEmpty()) Text("Belum ada permainan selesai.")
+                vm.games.withIndex().toList().asReversed().take(30).forEach { (i, g) ->
+                    val who = when (g.winner) { 0 -> "${vm.white} menang"; 1 -> "${vm.black} menang"; else -> "Seri" }
+                    Text("#${i + 1}: $who dalam ${g.moves} langkah (${g.reason})")
+                }
+            }
+        }
         OutlinedButton({ confirm = true }) { Text("Reset statistik") }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Reset statistik?") },
-        text = { Text("Jumlah menang, seri, dan halu akan kembali ke nol.") },
+        text = { Text("Jumlah menang, seri, halu, dan riwayat permainan akan dihapus.") },
         confirmButton = { TextButton({ vm.resetScore(); confirm = false }) { Text("Reset") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Batal") } }
     )
@@ -181,10 +191,17 @@ private fun SettingsTab(vm: GameViewModel) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Mode Anti-Halu")
-                Text("Sertakan daftar langkah legal di prompt. Langkah ilegal selalu ditolak.", style = MaterialTheme.typography.bodySmall)
+                Text("Mode Bebas")
+                Text("AI bergerak tanpa daftar langkah. Langkah ilegal tetap dijalankan dan dihitung halu.", style = MaterialTheme.typography.bodySmall)
             }
-            Switch(vm.antiHalu, { vm.toggleAnti(it) })
+            Switch(vm.freeMode, { vm.toggleFree(it) })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Mode Anti-Halu")
+                Text("Hanya berlaku saat Mode Bebas mati: daftar langkah legal disertakan dan langkah ilegal ditolak.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(vm.antiHalu && !vm.freeMode, { vm.toggleAnti(it) }, enabled = !vm.freeMode)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Suara AI (TTS)", Modifier.weight(1f))
